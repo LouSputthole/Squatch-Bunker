@@ -171,7 +171,8 @@ CLUES        turn walks alive seats from startSeat in seat order; each player su
              Each turn has 40 s (phaseEndsAt, restarted for every writer). Out of time → their
              clue = null, shown as "— said nothing —", and the turn passes. The host may also
              game:skipTurn a disconnected player's turn early (same null clue).
-DISCUSS      no timer. Ends when all alive connected players readyToVote, or host callVote.
+DISCUSS      60 s (phaseEndsAt), then VOTE on its own. Ends sooner when all alive connected
+             players readyToVote, or the host callVote.
 VOTE         each alive connected player votes once (cannot change). Ends when all have voted,
              or after 90 s (phaseEndsAt) — non-voters count as abstain.
 VOTE_RESULT  5 s. tally + votes + accusedId (plurality; TIE → accusedId null, caught false —

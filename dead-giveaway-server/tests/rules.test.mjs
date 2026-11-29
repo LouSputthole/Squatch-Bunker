@@ -133,13 +133,18 @@ describe('the clue clock', () => {
     assert.equal(room.phaseEndsAt, 5_000 + rules.TIMINGS.CLUE);
   });
 
-  test('the last timeout ends the clues: DISCUSS has no clock', () => {
+  test('the last timeout ends the clues, and DISCUSS runs 60 s then goes to the vote on its own', () => {
     const room = dealt(3, { seed: 23 });
     for (let i = 0; i < 3; i++) expire(room);
     assert.equal(room.phase, PHASE.DISCUSS);
-    assert.equal(room.phaseEndsAt, null);
     assert.equal(room.clues.length, 3);
     assert.ok(room.clues.every((c) => c.text === null));
+    const end = room.phaseEndsAt;
+    assert.equal(rules.TIMINGS.DISCUSS, 60_000);
+    assert.equal(rules.due(room, end - 1), false, 'not before the minute is up');
+    assert.equal(rules.due(room, end), true);
+    assert.equal(room.phase, PHASE.VOTE, 'nobody pressed ready and no host called it');
+    assert.equal(room.phaseEndsAt, end + rules.TIMINGS.VOTE);
   });
 
   test('a clue is 1-50 characters by default', () => {
