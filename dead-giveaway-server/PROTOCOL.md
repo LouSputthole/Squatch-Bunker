@@ -86,7 +86,7 @@ Fire-and-forget (no ack), rate limited server-side:
 | `media:state` | `{mic:boolean, cam:boolean}` (both required) | stored on player, state broadcast if changed | 5/s |
 | `media:speaking` | `{speaking:boolean}` | `media:speaking {playerId, speaking}` to room minus sender | 10/s |
 | `rtc:hello` | `{}` | `rtc:hello {playerId, joinSeq}` to room minus sender | 1/s |
-| `rtc:signal` | `{to: playerId, data}` `data` is an opaque object (`{type:'offer'|'answer'|'ice', sdp?, candidate?}`) ≤ 64 KB | `rtc:signal {from: playerId, data}` to that player's current socket only | 60/s |
+| `rtc:signal` | `{to: playerId, data}` `data` is an opaque object (`{type:'offer'|'answer'|'ice'|'framing', sdp?, candidate?}`; `framing` carries `{zoom, x, y}`, how the sender's webcam sits on his own head) ≤ 64 KB | `rtc:signal {from: playerId, data}` to that player's current socket only | 60/s |
 
 With ack:
 
