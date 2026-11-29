@@ -18,6 +18,10 @@ import { loadDeck, DEFAULT_CARDS_DIR } from './cards.js';
 import { assertTurnConfiguration, iceServersFor } from './turn.js';
 import { isPlainObject, isFiniteNumber, jsonSize, createLimiter, safe } from './guards.js';
 
+// Every snapshot carries the server's clock: phaseEndsAt is server epoch ms,
+// and a laptop whose clock runs 20 s fast showed the 40 s clue clock at 20.
+const snapshot = (game, playerId) => ({ ...rules.snapshotFor(game, playerId), now: Date.now() });
+
 export const SOCKET_PATH = '/dg/socket';
 export const HEALTH_PATH = '/dg/health';
 export const TICK_MS = 250;
@@ -246,7 +250,7 @@ export async function startServer(options = {}) {
     }
     for (const p of game.players) {
       const sid = entry.sockets.get(p.id);
-      if (sid) io.to(sid).emit('state', rules.snapshotFor(game, p.id));
+      if (sid) io.to(sid).emit('state', snapshot(game, p.id));
     }
   }
 
@@ -382,7 +386,7 @@ export async function startServer(options = {}) {
       bind(res);
       log(`${res.code} create by ${res.playerId} "${res.player.name}" seat ${res.player.seat}`);
       broadcastState(res.code);
-      return { ok: true, code: res.code, playerId: res.playerId, token: res.token, state: rules.snapshotFor(res.entry.game, res.playerId) };
+      return { ok: true, code: res.code, playerId: res.playerId, token: res.token, state: snapshot(res.entry.game, res.playerId) };
     });
 
     withAck('room:join', 'room:join', (p) => {
@@ -404,7 +408,7 @@ export async function startServer(options = {}) {
       bind(res);
       log(`${res.code} ${res.rejoined ? 'rejoin' : 'join'} ${res.playerId} "${res.player.name}" seat ${res.player.seat}`);
       broadcastState(res.code);
-      return { ok: true, playerId: res.playerId, token: res.token, state: rules.snapshotFor(res.entry.game, res.playerId) };
+      return { ok: true, playerId: res.playerId, token: res.token, state: snapshot(res.entry.game, res.playerId) };
     });
 
     withAck('room:leave', 'room:leave', () => {

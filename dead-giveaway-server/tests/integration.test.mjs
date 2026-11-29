@@ -121,6 +121,7 @@ test('three players: create, join, start, clues, vote, reveal, last word, resolv
   const ids = { a: created.playerId, b: joinedB.playerId, c: joinedC.playerId };
   const byId = { [ids.a]: a, [ids.b]: b, [ids.c]: c };
   assert.equal(a.state.hostId, ids.a);
+  assert.ok(Math.abs(a.state.now - Date.now()) < 5000, 'every snapshot carries the server clock');
   assert.ok(!JSON.stringify(a.state).includes(joinedB.token), 'tokens never appear in state');
 
   // turn:get inside the room: STUN always, no TURN configured here.

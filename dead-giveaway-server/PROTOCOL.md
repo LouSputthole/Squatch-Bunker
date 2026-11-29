@@ -121,6 +121,7 @@ Server → client:
   startSeat: 0,                  // seat that gives the first clue this round
   turnSeat: null,                // CLUES only: whose turn
   phaseEndsAt: null,             // epoch ms for server-timed phases, else null
+  now: 1700000000000,            // the server's clock when this snapshot was sent; count phaseEndsAt down against it, not the browser's
   settings: { lives: 3, maxPlayers: 8, minPlayers: 3, clueMaxLen: 50 },
   players: [{
     id: 'p_…', name: 'Lou', character: 'lou', seat: 0, joinSeq: 3,

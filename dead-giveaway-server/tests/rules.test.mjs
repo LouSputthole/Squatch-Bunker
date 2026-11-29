@@ -546,6 +546,31 @@ describe('guards and edges', () => {
     assert.ok(room.result.payback.targetId);
   });
 
+  test('a Rat who leaves during the reveal does not keep the table waiting a minute', () => {
+    const room = dealt(4, { seed: 15 });
+    const rat = ratOf(room);
+    toVote(room);
+    expire(room); // VOTE -> VOTE_RESULT
+    expire(room); // -> ROLE_REVEAL
+    assert.equal(room.phase, PHASE.ROLE_REVEAL);
+    rules.removePlayer(room, rat, 500);
+    const t = room.phaseEndsAt;
+    rules.due(room, t);
+    assert.equal(room.phase, PHASE.PAYBACK);
+    assert.equal(room.phaseEndsAt, t, 'due at once, not in 60 s');
+    assert.equal(rules.due(room, t), true);
+    assert.equal(room.phase, PHASE.RESOLVE);
+  });
+
+  test('the Rat is dealt from the players at the table, not one who has dropped', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const room = lobby(4, { seed });
+      rules.disconnectPlayer(room, 'p2', 0);
+      must(rules.start(room, room.hostId, {}, 0));
+      assert.notEqual(room.secret.ratId, 'p2', `seed ${seed}`);
+    }
+  });
+
   test('a vote for a player who leaves is returned to the voter', () => {
     const room = dealt(5, { seed: 16 });
     toVote(room);

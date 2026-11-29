@@ -418,7 +418,11 @@ function deal(room, now) {
   room.lastStartSeat = startSeat;
   room.startSeat = startSeat;
 
-  const rat = alive[randInt(room, alive.length)];
+  // A man who has closed his tab makes a poor Rat: the round would sit out his
+  // grace and then void. Prefer the ones at the table; a reload still deals in.
+  const here = alive.filter((p) => p.connected);
+  const pool = here.length ? here : alive;
+  const rat = pool[randInt(room, pool.length)];
 
   let unused = room.deck.filter((c) => !room.usedCardIds.includes(c.id));
   if (!unused.length) {
@@ -725,6 +729,9 @@ export function due(room, now) {
     case PHASE.ROLE_REVEAL:
       if (room.result.caught) setPhase(room, PHASE.LAST_WORD, now, room.timings.LAST_WORD);
       else setPhase(room, PHASE.PAYBACK, now, room.timings.PAYBACK);
+      // A Rat who left during the vote result or the reveal is not coming back
+      // to guess: the timeout rule applies on the next tick, not in a minute.
+      if (!isAlive(findPlayer(room, room.secret.ratId))) room.phaseEndsAt = now;
       return true;
     case PHASE.LAST_WORD:
       resolveLastWord(room, null, now); // silence counts as wrong
