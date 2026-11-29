@@ -1,16 +1,22 @@
 # Campfire product and engineering roadmap
 
-Updated: 2026-10-08
+Updated: 2026-10-12
 
 Campfire’s direction is **Discord-shaped community infrastructure with a warmer, more intentional social layer**. The goal is not to copy every Discord surface at once. The sequence is: make the current product trustworthy for small communities, prove operations, scale media, then deepen both parity and Campfire’s own identity.
 
-## Handoff — where things stand (2026-10-08)
+## Handoff — where things stand (2026-10-12)
 
-- **Open PRs:** #16 (polish pass) and #17 (completion wave, built on top of #16) both target `main`, CI is green, and every review thread is resolved. Merging #17 lands both, and GitHub then marks #16 as merged. If you merge #16 first, run `gh pr update-branch 17` and wait for CI before merging #17, because branch protection requires an up-to-date branch. Neither PR changes the schema or adds migrations.
-- **Verified on the branch:** about 680 tests, lint, TypeScript, production build, `release:check`, `db:check`, and the dependency audit gate. Both PRs also had code and security reviews.
+- **Merged:** PRs #16 (polish pass) and #17 (completion wave, stacked on #16) landed on `main` on 2026-10-12 as merge commit `88117c8`. Every review thread was resolved and CI was green on the merged head. Neither PR changes the schema or adds migrations.
+- **Verified before merge:** about 680 tests, lint, TypeScript, production build, `release:check`, `db:check`, and the dependency audit gate. Both PRs also had code and security reviews.
 - **Not done (machine/infra):** the `0.1.0-beta.1` desktop build. Run `npm run desktop:stage && npm run desktop:verify -- --require-stage && npm run desktop:dist`, smoke-test the portable and installer builds (persistence, LAN toggle, no orphaned server process), record SHA-256 checksums, and attach them to a **draft** GitHub release only. Publishing a release arms the auto-updater for installed 0.0.x users, and the beta tag stays unpublished until the evidence gates in [the release notes](./docs/releases/0.1.0-beta.1.md#evidence-gates-before-tagging) are met.
-- **Needs people/infra:** a two-person real-microphone voice playtest (including Fireside Stage), public HTTPS + TURN staging, code signing, and a browser matrix. Four stale merged branches still need deleting: `agent/public-staging-verifier`, `codex/campfire-five-features-20260712`, `feat/hosted-postgres`, and `release/0.1.0-beta.1`. A scratch Neon project (`flat-leaf-31484496`) also needs deleting.
-- **Next build-out:** the rest of Ranger Desk (assignment, evidence, escalation, appeals), then Trail Boards and Gathering Seasons. See [Next five build-outs](#next-five-build-outs).
+- **Needs people/infra:** a two-person real-microphone voice playtest (including Fireside Stage), public HTTPS + TURN staging, code signing, and a browser matrix.
+- **Housekeeping:** six merged branches still need deleting, because the repository does not delete head branches on merge: `agent/public-staging-verifier`, `codex/campfire-five-features-20260712`, `feat/hosted-postgres`, `release/0.1.0-beta.1`, `feat/polish-pass-1008`, and `feat/completion-wave-1008`. A scratch Neon project (`flat-leaf-31484496`) also needs deleting.
+- **Deployable branch (2026-10-12): `claude/gifted-carson-ja99l1`.** It is `main` (`88117c8`) plus Ranger Desk, Trail Boards, the launch reach branch and the launch legal branch, with the conflicts resolved. Verified on the merged head: 764 tests, lint, TypeScript, `db:check`, both SQLite upgrade paths (v0.0.3 and beta.1 databases to desktop schema v6). **To ship:** open a PR from that branch into `main` and merge it, then follow the [docs/LAUNCH.md](./docs/LAUNCH.md) runbook (Fly.io + Neon, about $35/month) for Campfire Online and the desktop release. `feat/launch-moderation` (operator ban/suspend tools) stays parked as an untested WIP; the manual runbook in LAUNCH.md step 12 covers the gap.
+  - **Only the Windows PC can build the `.exe`.** Electron 43.7.9 is Node ABI 148, and better-sqlite3 (12.11.1 through 13.0.3) publishes no Electron-148 prebuilds, so `desktop:stage` must compile the SQLite binding with node-gyp against the Electron headers from electronjs.org. The cloud session cannot reach that host (and has no MSVC), so run there, on the merged branch: `npm ci`, then `npm run desktop:stage && npm run desktop:verify -- --require-stage && npm run desktop:dist && npm run desktop:verify -- --require-package`. Set `CAMPFIRE_CLOUD_URL=https://<domain>` in the shell first (or `campfireCloudUrl` in `desktop/package.json`) once Campfire Online has its domain; blank builds a Host-on-this-PC-only app.
+  - **Only an operator with a Fly account can deploy Campfire Online** (fly.io is unreachable from the cloud session). Steps 1 to 9 of [docs/LAUNCH.md](./docs/LAUNCH.md) are copy-paste; `npm run launch:check` lists any secret still missing before `fly deploy --ha=false`.
+- **2026-10-11 launch handoff: start at [docs/HANDOFF-LAUNCH.md](./docs/HANDOFF-LAUNCH.md).** It covers the branch map, what is merged, finishing the WIP `feat/launch-moderation`, and the owner decisions.
+- **Launch reach (branch `feat/launch-reach-telemetry`, 2026-10-11):** one shared hosted **Campfire Online** (`CAMPFIRE_EDITION=cloud`) is the place everyone meets. The Windows app opens it by default, with "Host on this PC" (the old local-server behaviour) as the second mode. Cloud with no Stripe settings unlocks every feature (free for now; the four Stripe settings are the paid switch). Desktop launchers and self-hosted servers send an anonymous install ping to the hosted collector (`CAMPFIRE_TELEMETRY_COLLECTOR=1`, new `TelemetryInstall` table), and `/admin` shows those counts plus web users and GitHub download counts. There is a public `/download` page. Upgraded v0.0.3 and early-beta desktop databases had been missing the Ember Inbox `Notification` table and `User` quiet-hours columns; desktop schema v6 adds them (with telemetry, Ranger Desk and Trail Boards), and two tests hold the desktop upgrade to the full Prisma schema. **Owner-gated:** pick the domain, deploy the hosted instance, set `OFFICIAL_CLOUD_URL` and the desktop cloud URL, and publish a normal (not pre-release) GitHub release. The runbook is [docs/LAUNCH.md](./docs/LAUNCH.md); the ping's contents are in [docs/TELEMETRY.md](./docs/TELEMETRY.md).
+- **Next build-out:** Gathering Seasons. Ranger Desk and Trail Boards are complete in the worktree as of 2026-10-12; both ship with schema migrations (desktop schema v6). See [Next five build-outs](#next-five-build-outs).
 
 Status notation:
 
@@ -67,6 +73,22 @@ Status notation:
 - **Community features:** Ranger Desk first slice (moderator report inbox), gathering reminders in the Ember Inbox, expired-guest sweep, username changes (sessions read the current username from the database), DM attachments with unread/read state, custom emoji in chat and reactions (own uploads only), custom-role channel permission overrides, and server templates.
 - **Experience:** Campfire palette is the default and applies on every page; a mobile tab bar, channel drawer, and visible composer; Discord-style message grouping; toasts and focus rings.
 - **Desktop launcher:** tray menu, "Share on this network" LAN toggle (port 3939, plain HTTP with `COOKIE_SECURE=0`), prerelease-aware update checker, and a parent-PID watchdog, all on the current Electron pipeline.
+
+### Ranger Desk (2026-10-12)
+
+- **Cases, not rows:** a report belongs to the community it was filed in (`Report.serverId`, fixed at filing) and a message report snapshots the message as evidence, so a case survives the message or its channel being deleted. Legacy reports are backfilled from the message where it still exists (PostgreSQL migration `20261012000000_ranger_desk`; SQLite sync and the desktop upgrader run the same statements; desktop schema v6).
+- **Assignment:** a reviewer takes a case or hands it to another reviewer who could see it themselves; the queue filters to "Mine".
+- **Resolution acts:** resolving records *and performs* no action, message removal (with its thread), a warning (note required), a kick, or a ban, under the member routes' permission and hierarchy rules, with the same audit rows. The reported member gets a moderation notice in the Ember Inbox for anything but "no action"; the reporter is told the outcome without details.
+- **Escalation:** a desk hands a case to the instance operator with a note; `/admin` lists escalated and community-less reports and the operator can dismiss, resolve, or remove the message. The desk can still close an escalated case.
+- **Appeals:** the reported member appeals once within 14 days from their notices panel; a reviewer other than the resolver (or the owner) accepts or rejects it, and accepting a ban lifts it. Every step is a case event (`ReportEvent`) shown as the case history, and an audit-log row that names no reporter or target.
+- **Boundaries:** evidence is a snapshot, not a legal hold; escalation is a hand-off to the operator, not an external trust-and-safety process; appeals are decided by the same camp's moderators.
+
+### Trail Boards (2026-10-12)
+
+- **A board is a channel** (`Channel.type = "board"`): each topic is an ordinary root message plus a `BoardTopic` row (title, up to five tags, open/resolved/archived, pinned, owner, last activity); replies are the root message's thread. Everything the chat already does — reactions, edits, attachments, voice notes, reports and evidence, retention sweeps, notifications — keeps working on topics and replies.
+- **Durable ownership:** the member who opened a topic runs it (title, tags, resolve/reopen) until a moderator (MANAGE_MESSAGES) hands it to another member; moderators also pin, archive (no more replies), and unarchive.
+- **Finding things:** the board lists pinned topics first, then by last activity, filtered by status and tag, with title/body/tag search; tag chips come from the topics themselves. Jump-to links from search, saved messages, and the journal open the right topic.
+- **Boundaries:** search runs in memory over the newest 300 matching topics per board; there is no per-board tag registry, moderation queue, or cross-board search yet.
 
 These lists describe implementation scope, not a public release. The authoritative boundaries are in [docs/GAP_ANALYSIS.md](./docs/GAP_ANALYSIS.md).
 
@@ -148,7 +170,7 @@ Exit: Campfire can publish measured room-size and availability claims rather tha
 Priority: **After release reliability**
 
 - 2FA, SSO, session/device management, recovery-event notifications, and administrative recovery controls.
-- Report queues, abuse evidence, rate-limit administration, suspension/appeal, and moderator case history.
+- Rate-limit administration and account suspension (report queues, abuse evidence, appeals, and moderator case history shipped with Ranger Desk).
 - Fine-grained notification settings, cross-device push, mobile background behavior, and do-not-disturb schedules.
 - Stage/listener rooms, request-to-speak moderation, forum-style channels, and richer event workflows.
 - Server discovery governance, onboarding questions, membership screening, rule acceptance, and anti-raid controls.
@@ -161,13 +183,13 @@ Exit: Campfire covers the high-value Discord workflows its target communities ac
 
 These are the ranked follow-on features after the current ten-feature wave:
 
-1. **Ranger Desk** — a moderation case inbox with evidence, assignment, action history, escalation, and appeals. **First slice complete (2026-10-08):** moderators with MANAGE_MESSAGES/KICK/BAN see open message reports for channels they can view in their own server and resolve or dismiss them (audited); reports about the viewer and user-level reports never reach server moderators, and the instance admin page lists unscoped reports. Assignment, evidence capture, escalation, and appeals remain.
+1. **Ranger Desk** — **complete in worktree (2026-10-12):** a moderation case desk per community. Moderators with MANAGE_MESSAGES/KICK/BAN see the reports filed in their camp (message reports only for channels they can view; never reports about themselves), with the message evidence snapshotted at filing. They assign cases, resolve them by actually removing the message, warning, kicking, or banning (permission- and hierarchy-checked, audited), dismiss them, or escalate to the instance operator, whose `/admin` desk closes escalated and community-less reports. The reported member is notified and can appeal once within 14 days; another reviewer (or the owner) decides, and accepting a ban lifts it. Every step is in the case history. First slice (queue, resolve/dismiss) landed 2026-10-08.
 2. **Fireside Stage** — **complete in worktree (2026-07-26):** the `fireside-stage` voice-room mode opens with the first arrival hosting; listeners raise hands into a FIFO queue, the host or a MOVE_MEMBERS moderator promotes/demotes, capacity is eight speakers, and host transfer/cleanup runs on leave, kick, move, and disconnect. Stage state shares the Lantern trust boundary: process-local, advisory, client-side audience muting — not media-enforced.
-3. **Trail Boards** — forum-style channels with tags, searchable posts, resolved/archived states, and durable topic ownership.
+3. **Trail Boards** — **complete in worktree (2026-10-12):** forum-style channels where each topic is a root message with a title, up to five tags, open/resolved/archived state, pin, and a durable owner; replies are the topic's thread. Boards list pinned topics first, filter by status and tag, and search titles, bodies, and tags; owners resolve and edit, moderators archive, pin, and hand topics over.
 4. **Ember Inbox** — **complete in worktree (2026-07-26):** durable per-user notifications (mentions, replies, DMs collapsed per conversation, friend requests) with unread state, mark-read/clear APIs, per-space all/mentions/none policy enforcement, quiet hours (client-evaluated, DB-synced), realtime `notification:new` push, and an inbox UI replacing the ephemeral bell. Digest/email delivery remains future work.
 5. **Gathering Seasons** — recurring Gatherings with external calendar links, host controls, capacity, waitlists, and reminder policy.
 
-Items 2 and 4 describe implementation scope, not a public release — they still pass through the release gates like everything else. The rest of Ranger Desk is next: safety tooling is the remaining prerequisite for larger public communities.
+Items 1 to 4 describe implementation scope, not a public release — they still pass through the release gates like everything else. Gathering Seasons is next.
 
 ## Milestone 6 — deepen Campfire’s own flare
 

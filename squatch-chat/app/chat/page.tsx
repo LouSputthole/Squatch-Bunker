@@ -5,6 +5,7 @@ import Image from "next/image";
 import ServerList from "@/components/ServerList";
 import ChannelList from "@/components/ChannelList";
 import ChatPanel from "@/components/ChatPanel";
+import BoardPanel from "@/components/BoardPanel";
 import MemberList from "@/components/MemberList";
 import VoicePanel from "@/components/VoicePanel";
 import VoiceRoom from "@/components/VoiceRoom";
@@ -24,6 +25,7 @@ import OnboardingWizard from "@/components/OnboardingWizard";
 import ServerSettingsModal from "@/components/ServerSettingsModal";
 import CustomEmojiManager from "@/components/CustomEmojiManager";
 import ModerationPanel from "@/components/ModerationPanel";
+import ModerationNoticesPanel from "@/components/ModerationNoticesPanel";
 import { ScheduleMessageModal } from "@/components/ScheduleMessageModal";
 import AutoModSettings from "@/components/AutoModSettings";
 import AuditLogViewer from "@/components/AuditLogViewer";
@@ -43,6 +45,7 @@ import { useOfflineQueue } from "@/hooks/useOfflineQueue";
 import EmberInbox, { type InboxNotification } from "@/components/EmberInbox";
 import GatheringsPanel from "@/components/GatheringsPanel";
 import GuestUpgradeBanner from "@/components/GuestUpgradeBanner";
+import NoticeBanner from "@/components/NoticeBanner";
 import { useDmUnread } from "@/hooks/useDmUnread";
 
 import type { Channel, Server } from "@/types/chat";
@@ -170,6 +173,7 @@ function ChatPageInner() {
     return true;
   }, [openDmPanel]);
   const [gatheringsOpen, setGatheringsOpen] = useState(false);
+  const [noticesOpen, setNoticesOpen] = useState(false);
   // Message to scroll to + highlight once ChatPanel has it (search, saved, journal jumps).
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
   // Ids removed by a moderator purge — hidden locally right away.
@@ -242,6 +246,11 @@ function ChatPageInner() {
       setViewingVoiceRoom(false);
       srv.selectServer(server, ch.setActiveChannel);
       setGatheringsOpen(true);
+      return;
+    }
+    if (notification.type === "moderation") {
+      // A notice about the member: the notices panel is where they read and appeal it.
+      setNoticesOpen(true);
       return;
     }
     if (notification.type === "friend_request") {
@@ -457,6 +466,7 @@ function ChatPageInner() {
           }}
         />
       )}
+      {auth.user && <NoticeBanner stacked={!!auth.user.isGuest} />}
 
       {/* Server rail — desktop only; on mobile it lives inside the Channels drawer */}
       <div className="hidden md:flex">{serverRail}</div>
@@ -658,6 +668,23 @@ function ChatPageInner() {
             {blockLoadFailed && <button className="mt-3 rounded bg-[var(--accent-2)] px-3 py-1.5 text-xs text-white" onClick={() => setBlockReloadToken((value) => value + 1)}>Retry</button>}
           </div>
         </div>
+      ) : ch.activeChannel && auth.user && blockedUserIds && ch.activeChannel.type === "board" ? (
+        <BoardPanel
+          channelId={ch.activeChannel.id}
+          channelName={ch.activeChannel.name}
+          channelDescription={ch.activeChannel.description ?? ch.activeChannel.topic}
+          channelSlowMode={activeChannelDetails?.slowModeSeconds ?? 0}
+          serverId={srv.activeServer?.id}
+          currentUserId={auth.user.id}
+          currentUsername={auth.user.username}
+          currentAvatar={auth.user.avatar}
+          canModerate={presence.userRole === "owner" || presence.userRole === "admin" || presence.userRole === "mod"}
+          blockedUserIds={blockedUserIds}
+          focusMessageId={focusMessageId}
+          onFocusHandled={() => setFocusMessageId(null)}
+          purgedMessageIds={purgedIds}
+          onJumpToMessage={jumpToMessage}
+        />
       ) : ch.activeChannel && auth.user && blockedUserIds ? (
         <ChatPanel
           channelId={ch.activeChannel.id}
@@ -975,6 +1002,7 @@ function ChatPageInner() {
           key={profileUserId}
           userId={profileUserId}
           currentUserId={auth.user.id}
+          serverId={dmOpen || friendsOpen ? null : srv.activeServer?.id}
           onClose={() => setProfileUserId(null)}
           onMessageUser={async (uid) => {
             if (await openDmWith(uid)) setProfileUserId(null);
@@ -1054,6 +1082,8 @@ function ChatPageInner() {
           onJumpToMessage={jumpToMessage}
         />
       )}
+
+      <ModerationNoticesPanel open={noticesOpen} onClose={() => setNoticesOpen(false)} />
 
       {/* Schedule message modal */}
       {scheduleModalOpen && ch.activeChannel && (

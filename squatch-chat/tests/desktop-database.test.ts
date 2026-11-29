@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -16,9 +17,11 @@ import {
   upgradeDesktopDatabase,
 } from "@/desktop/database.cjs";
 import { importLegacyDesktopState } from "@/desktop/legacy-state.cjs";
+import { TEST_DB_FILE } from "./db-path";
 
 const Database = createRequire(import.meta.url)("better-sqlite3");
 const temporaryDirectories: string[] = [];
+const temporaryFiles: string[] = [];
 
 function createV003DesktopState(root: string) {
   const databasePath = join(root, "campfire.db");
@@ -126,6 +129,9 @@ afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
   }
+  for (const file of temporaryFiles.splice(0)) {
+    rmSync(file, { force: true });
+  }
 });
 
 describe("desktop database upgrades", () => {
@@ -169,6 +175,51 @@ describe("desktop database upgrades", () => {
       ).toBeTruthy();
     }
     imported.close();
+  });
+
+  it("brings v0.0.3 and version-5 databases up to the full Prisma schema", async () => {
+    // Every table, column and index the app's Prisma schema expects (the
+    // suite's db-pushed test database), so a new model can't skip the desktop upgrade again.
+    const schemaShape = (databasePath: string) => {
+      const database = new Database(databasePath, { readonly: true });
+      const tables = (database
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_%' ESCAPE '\\'")
+        .all() as Array<{ name: string }>).map(({ name }) => name);
+      const shape = {
+        columns: tables.flatMap((table) =>
+          (database.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>)
+            .map(({ name }) => `${table}.${name}`),
+        ).sort(),
+        indexes: (database
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")
+          .all() as Array<{ name: string }>).map(({ name }) => name).sort(),
+      };
+      database.close();
+      return shape;
+    };
+    const expected = schemaShape(TEST_DB_FILE);
+
+    const root = mkdtempSync(join(tmpdir(), "campfire-v003-schema-"));
+    temporaryDirectories.push(root);
+    createV003DesktopState(root);
+    await importLegacyDesktopState({
+      userDataPath: root,
+      portableDirectory: null,
+      Database,
+      log: () => undefined,
+    });
+    const databasePath = join(root, "data", "campfire.db");
+    expect(schemaShape(databasePath)).toEqual(expected);
+
+    // A version-5 database from before the Ember Inbox reached the desktop upgrade.
+    const versionFive = new Database(databasePath);
+    versionFive.exec(
+      'DROP TABLE "Notification"; ALTER TABLE "User" DROP COLUMN "quietHoursStart"; ALTER TABLE "User" DROP COLUMN "quietHoursEnd";',
+    );
+    versionFive.pragma("user_version = 5");
+    versionFive.close();
+    expect(upgradeDesktopDatabase({ databasePath, Database, log: () => undefined }).upgraded).toBe(true);
+    expect(schemaShape(databasePath)).toEqual(expected);
   });
 
   it("imports committed WAL pages without rewriting the legacy database", async () => {
@@ -366,6 +417,7 @@ describe("desktop database upgrades", () => {
       "PollVote",
       "Gathering",
       "GatheringRsvp",
+      "Notification",
     ]) {
       expect(
         database
@@ -438,14 +490,14 @@ describe("desktop database upgrades", () => {
     });
 
     expect(result.upgraded).toBe(true);
-    expect(result.backupPath).toMatch(/\.pre-v5\./);
+    expect(result.backupPath).toContain(`.pre-v${DESKTOP_SCHEMA_VERSION}.`);
     expect(result.backupPath && existsSync(result.backupPath)).toBe(true);
 
     const database = new Database(databasePath, { readonly: true });
-    expect(database.pragma("user_version", { simple: true })).toBe(5);
+    expect(database.pragma("user_version", { simple: true })).toBe(DESKTOP_SCHEMA_VERSION);
     expect(database.prepare('SELECT COUNT(*) AS count FROM "User"').get())
       .toEqual({ count: 2 });
-    for (const table of ["WebhookEvent", "Report"]) {
+    for (const table of ["WebhookEvent", "Report", "ReportEvent", "ReportAppeal"]) {
       expect(
         database
           .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
@@ -455,6 +507,11 @@ describe("desktop database upgrades", () => {
     for (const index of [
       "Report_targetUserId_status_idx",
       "Report_reporterId_idx",
+      "Report_serverId_status_createdAt_idx",
+      "Report_assigneeId_idx",
+      "ReportEvent_reportId_createdAt_idx",
+      "ReportAppeal_reportId_key",
+      "ReportAppeal_appellantId_status_idx",
     ]) {
       expect(
         database
@@ -469,6 +526,8 @@ describe("desktop database upgrades", () => {
       expect.arrayContaining([
         expect.objectContaining({ from: "reporterId", table: "User", on_delete: "CASCADE" }),
         expect.objectContaining({ from: "targetUserId", table: "User", on_delete: "CASCADE" }),
+        expect.objectContaining({ from: "serverId", table: "Server", on_delete: "SET NULL" }),
+        expect.objectContaining({ from: "assigneeId", table: "User", on_delete: "SET NULL" }),
       ]),
     );
     database.close();
@@ -479,6 +538,112 @@ describe("desktop database upgrades", () => {
       upgradeDesktopDatabase({ databasePath, Database, log: () => undefined }),
     ).toEqual({ upgraded: false, backupPath: null });
     expect(readdirSync(join(directory, "backups"))).toHaveLength(backupsAfterUpgrade);
+  });
+
+  it("upgrades a real v0.0.3 database to exactly the current Prisma schema", () => {
+    const root = mkdtempSync(join(tmpdir(), "campfire-v003-drift-"));
+    temporaryDirectories.push(root);
+    const databasePath = createV003DesktopState(root);
+    expect(upgradeDesktopDatabase({ databasePath, Database, log: () => undefined }).upgraded).toBe(true);
+
+    // The upgrader keeps a hand-written DDL list; Prisma is the referee. Any
+    // table, column, index, or foreign key the schema has and the upgraded
+    // database lacks shows up here as SQL — and would 500 at runtime.
+    // The config must live inside the project so `prisma/config` resolves.
+    mkdirSync(join(process.cwd(), "tests", ".tmp"), { recursive: true });
+    const configPath = join(process.cwd(), "tests", ".tmp", `drift-${Date.now()}.config.ts`);
+    temporaryFiles.push(configPath);
+    writeFileSync(
+      configPath,
+      [
+        'import { defineConfig } from "prisma/config";',
+        "export default defineConfig({",
+        `  schema: ${JSON.stringify(resolve(process.cwd(), "prisma", "schema.prisma"))},`,
+        `  datasource: { url: ${JSON.stringify(`file:${databasePath.replaceAll("\\", "/")}`)} },`,
+        "});",
+      ].join("\n"),
+    );
+    const drift = execFileSync(
+      process.execPath,
+      [
+        resolve(process.cwd(), "node_modules", "prisma", "build", "index.js"),
+        "migrate",
+        "diff",
+        "--config",
+        configPath,
+        "--from-config-datasource",
+        "--to-schema",
+        resolve(process.cwd(), "prisma", "schema.prisma"),
+        "--script",
+      ],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    );
+    // The 0.0.3 app's own migration ledger is the one table the schema does
+    // not know; everything else must already match.
+    const statements = drift
+      .replace(/^\s*--.*$/gm, "")
+      .split(";")
+      .map((statement) => statement.trim())
+      .filter((statement) => statement && !/^PRAGMA foreign_keys=(?:off|on)$/i.test(statement));
+    expect(statements).toEqual(['DROP TABLE "_campfire_migrations"']);
+  });
+
+  it("backfills pre-desk reports with their community, evidence, and filed event", () => {
+    const root = mkdtempSync(join(tmpdir(), "campfire-v5-reports-"));
+    temporaryDirectories.push(root);
+    const databasePath = createV003DesktopState(root);
+    // A beta.1 (schema v5) Report table: no community, no evidence, no case events.
+    const v5 = new Database(databasePath);
+    v5.exec(`
+      CREATE TABLE "Report" (
+        "id" TEXT NOT NULL PRIMARY KEY,
+        "reporterId" TEXT NOT NULL,
+        "targetUserId" TEXT NOT NULL,
+        "messageId" TEXT,
+        "reason" TEXT NOT NULL,
+        "status" TEXT NOT NULL DEFAULT 'open',
+        "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "Report_reporterId_fkey" FOREIGN KEY ("reporterId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+        CONSTRAINT "Report_targetUserId_fkey" FOREIGN KEY ("targetUserId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+      );
+      INSERT INTO "Report" ("id", "reporterId", "targetUserId", "messageId", "reason", "createdAt")
+      VALUES
+        ('legacy-report', 'legacy-member', 'legacy-owner', 'legacy-message', 'rude in general', '2026-09-01 10:00:00'),
+        ('orphan-report', 'legacy-member', 'legacy-owner', 'gone-message', 'message already gone', '2026-09-02 10:00:00');
+    `);
+    v5.close();
+
+    expect(upgradeDesktopDatabase({ databasePath, Database, log: () => undefined }).upgraded).toBe(true);
+
+    const database = new Database(databasePath, { readonly: true });
+    expect(database.pragma("user_version", { simple: true })).toBe(DESKTOP_SCHEMA_VERSION);
+    expect(
+      database
+        .prepare('SELECT "serverId", "evidenceContent", "evidenceChannelId", "evidenceChannelName", "status" FROM "Report" WHERE "id" = ?')
+        .get("legacy-report"),
+    ).toEqual({
+      serverId: "legacy-server",
+      evidenceContent: "still here",
+      evidenceChannelId: "legacy-channel",
+      evidenceChannelName: "general",
+      status: "open",
+    });
+    // No message to read from: stays with the instance operator, as before.
+    expect(
+      database.prepare('SELECT "serverId", "evidenceContent" FROM "Report" WHERE "id" = ?').get("orphan-report"),
+    ).toEqual({ serverId: null, evidenceContent: null });
+    expect(
+      database
+        .prepare('SELECT "id", "actorId", "type", "createdAt" FROM "ReportEvent" ORDER BY "createdAt"')
+        .all(),
+    ).toEqual([
+      { id: "legacy-filed-legacy-report", actorId: "legacy-member", type: "filed", createdAt: "2026-09-01 10:00:00" },
+      { id: "legacy-filed-orphan-report", actorId: "legacy-member", type: "filed", createdAt: "2026-09-02 10:00:00" },
+    ]);
+    database.close();
+
+    expect(upgradeDesktopDatabase({ databasePath, Database, log: () => undefined }))
+      .toEqual({ upgraded: false, backupPath: null });
   });
 
   it("refuses duplicate Stripe identifiers before changing the schema", () => {
