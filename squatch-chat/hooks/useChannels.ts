@@ -160,7 +160,7 @@ export function useChannels(activeServer: Server | null) {
   }, [clearChannelUnread]);
 
   const selectChannel = useCallback((channel: Channel) => {
-    if (!channel.type || channel.type === "text") {
+    if (!channel.type || channel.type === "text" || channel.type === "board") {
       setActiveChannel(channel);
       markChannelRead(channel.id);
     }

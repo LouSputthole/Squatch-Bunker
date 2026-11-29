@@ -293,6 +293,13 @@ export default function BoardPanel({
     };
   }, [channelId, load, upsertTopic]);
 
+  // A topic's ChatPanel leaves the channel room when it unmounts (the server does not
+  // reference-count joins), so take the room back whenever the board is showing its list.
+  const topicOpen = selected !== null;
+  useEffect(() => {
+    if (!topicOpen) getSocket().emit("channel:join", channelId);
+  }, [topicOpen, channelId]);
+
   const openTopic = useCallback(async (topicId: string) => {
     try {
       const res = await fetch(`/api/boards/${channelId}/topics/${topicId}`);

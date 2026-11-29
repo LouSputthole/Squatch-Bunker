@@ -267,7 +267,16 @@ describe("DELETE /api/auth/me", () => {
     expect(await prisma.report.findUnique({ where: { id: report.id } })).toMatchObject({ reporterId: witness.id, status: "open" });
     expect((await prisma.user.findUnique({ where: { id: witness.id } }))?.username).toMatch(/^Deleted user#/);
 
+    // Resolved, but the reported member's appeal is undecided: the case must survive the sweep.
     await prisma.report.update({ where: { id: report.id }, data: { status: "resolved" } });
+    const appeal = await prisma.reportAppeal.create({
+      data: { reportId: report.id, appellantId: accused.id, reason: "this was a misunderstanding" },
+    });
+    await sweepExpiredGuests(new Date());
+    expect(await prisma.reportAppeal.findUnique({ where: { id: appeal.id } })).not.toBeNull();
+    expect(await prisma.user.findUnique({ where: { id: witness.id } })).not.toBeNull();
+
+    await prisma.reportAppeal.update({ where: { id: appeal.id }, data: { status: "rejected" } });
     await sweepExpiredGuests(new Date());
     expect(await prisma.user.findUnique({ where: { id: witness.id } })).toBeNull();
     expect(await prisma.report.findUnique({ where: { id: report.id } })).toBeNull();

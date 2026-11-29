@@ -7,6 +7,11 @@ import {
 } from "@/lib/messageRetention";
 import { notifyRealtimeAuthorizationChange } from "@/lib/realtimeControl";
 
+// A report is still live while it is open or escalated, or while the reported member's
+// appeal is undecided: deleting it would cascade the appeal and the case history away.
+const LIVE_REPORT = { OR: [{ status: { in: ["open", "escalated"] } }, { appeal: { is: { status: "open" } } }] };
+const HANDLED_REPORT = { status: { notIn: ["open", "escalated"] }, NOT: { appeal: { is: { status: "open" } } } };
+
 /**
  * Expired-guest sweep. Guests are 24h identities; once `guestExpiresAt`
  * passes, every session is refused (lib/auth.ts) and the account can never be
@@ -52,8 +57,8 @@ const leftNoTrace: Prisma.UserWhereInput = {
   createdGatherings: { none: {} },
   conversations1: { none: { messages: { some: {} } } },
   conversations2: { none: { messages: { some: {} } } },
-  reportsFiled: { none: { status: { in: ["open", "escalated"] } } },
-  reportsAgainst: { none: { status: { in: ["open", "escalated"] } } },
+  reportsFiled: { none: LIVE_REPORT },
+  reportsAgainst: { none: LIVE_REPORT },
 };
 
 async function deleteGuest(userId: string, now: Date): Promise<{ avatar: string | null; banner: string | null } | null> {
@@ -120,7 +125,7 @@ export async function scrubPersonalData(tx: Prisma.TransactionClient, userId: st
   await tx.userNote.deleteMany({ where: { OR: [{ authorId: userId }, { targetUserId: userId }] } });
   await tx.notification.deleteMany({ where: { OR: [{ userId }, { actorId: userId }] } });
   await tx.notificationPreference.deleteMany({ where: { userId } });
-  await tx.report.deleteMany({ where: { reporterId: userId, status: { notIn: ["open", "escalated"] } } });
+  await tx.report.deleteMany({ where: { reporterId: userId, ...HANDLED_REPORT } });
   await tx.user.update({
     where: { id: userId },
     data: { avatar: null, banner: null, bio: null, statusMessage: null, tokenVersion: { increment: 1 } },
@@ -180,7 +185,7 @@ const notYetRetired: Prisma.UserWhereInput[] = [
   { targetedNotes: { some: {} } },
   { notifications: { some: {} } },
   { notificationPreferences: { some: {} } },
-  { reportsFiled: { some: { status: { notIn: ["open", "escalated"] } } } },
+  { reportsFiled: { some: HANDLED_REPORT } },
 ];
 
 export async function sweepExpiredGuests(now = new Date(), limit = 100): Promise<GuestSweepResult> {
