@@ -133,13 +133,18 @@ describe('the clue clock', () => {
     assert.equal(room.phaseEndsAt, 5_000 + rules.TIMINGS.CLUE);
   });
 
-  test('the last timeout ends the clues: DISCUSS has no clock', () => {
+  test('the last timeout ends the clues, and DISCUSS runs 60 s then goes to the vote on its own', () => {
     const room = dealt(3, { seed: 23 });
     for (let i = 0; i < 3; i++) expire(room);
     assert.equal(room.phase, PHASE.DISCUSS);
-    assert.equal(room.phaseEndsAt, null);
     assert.equal(room.clues.length, 3);
     assert.ok(room.clues.every((c) => c.text === null));
+    const end = room.phaseEndsAt;
+    assert.equal(rules.TIMINGS.DISCUSS, 60_000);
+    assert.equal(rules.due(room, end - 1), false, 'not before the minute is up');
+    assert.equal(rules.due(room, end), true);
+    assert.equal(room.phase, PHASE.VOTE, 'nobody pressed ready and no host called it');
+    assert.equal(room.phaseEndsAt, end + rules.TIMINGS.VOTE);
   });
 
   test('a clue is 1-50 characters by default', () => {
@@ -544,6 +549,31 @@ describe('guards and edges', () => {
     rules.due(room, 1234);
     assert.equal(room.phase, PHASE.RESOLVE);
     assert.ok(room.result.payback.targetId);
+  });
+
+  test('a Rat who leaves during the reveal does not keep the table waiting a minute', () => {
+    const room = dealt(4, { seed: 15 });
+    const rat = ratOf(room);
+    toVote(room);
+    expire(room); // VOTE -> VOTE_RESULT
+    expire(room); // -> ROLE_REVEAL
+    assert.equal(room.phase, PHASE.ROLE_REVEAL);
+    rules.removePlayer(room, rat, 500);
+    const t = room.phaseEndsAt;
+    rules.due(room, t);
+    assert.equal(room.phase, PHASE.PAYBACK);
+    assert.equal(room.phaseEndsAt, t, 'due at once, not in 60 s');
+    assert.equal(rules.due(room, t), true);
+    assert.equal(room.phase, PHASE.RESOLVE);
+  });
+
+  test('the Rat is dealt from the players at the table, not one who has dropped', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const room = lobby(4, { seed });
+      rules.disconnectPlayer(room, 'p2', 0);
+      must(rules.start(room, room.hostId, {}, 0));
+      assert.notEqual(room.secret.ratId, 'p2', `seed ${seed}`);
+    }
   });
 
   test('a vote for a player who leaves is returned to the voter', () => {

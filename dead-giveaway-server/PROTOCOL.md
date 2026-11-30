@@ -86,7 +86,7 @@ Fire-and-forget (no ack), rate limited server-side:
 | `media:state` | `{mic:boolean, cam:boolean}` (both required) | stored on player, state broadcast if changed | 5/s |
 | `media:speaking` | `{speaking:boolean}` | `media:speaking {playerId, speaking}` to room minus sender | 10/s |
 | `rtc:hello` | `{}` | `rtc:hello {playerId, joinSeq}` to room minus sender | 1/s |
-| `rtc:signal` | `{to: playerId, data}` `data` is an opaque object (`{type:'offer'|'answer'|'ice', sdp?, candidate?}`) ≤ 64 KB | `rtc:signal {from: playerId, data}` to that player's current socket only | 60/s |
+| `rtc:signal` | `{to: playerId, data}` `data` is an opaque object (`{type:'offer'|'answer'|'ice'|'framing', sdp?, candidate?}`; `framing` carries `{zoom, x, y}`, how the sender's webcam sits on his own head) ≤ 64 KB | `rtc:signal {from: playerId, data}` to that player's current socket only | 60/s |
 
 With ack:
 
@@ -121,6 +121,7 @@ Server → client:
   startSeat: 0,                  // seat that gives the first clue this round
   turnSeat: null,                // CLUES only: whose turn
   phaseEndsAt: null,             // epoch ms for server-timed phases, else null
+  now: 1700000000000,            // the server's clock when this snapshot was sent; count phaseEndsAt down against it, not the browser's
   settings: { lives: 3, maxPlayers: 8, minPlayers: 3, clueMaxLen: 50 },
   players: [{
     id: 'p_…', name: 'Lou', character: 'lou', seat: 0, joinSeq: 3,
@@ -170,7 +171,8 @@ CLUES        turn walks alive seats from startSeat in seat order; each player su
              Each turn has 40 s (phaseEndsAt, restarted for every writer). Out of time → their
              clue = null, shown as "— said nothing —", and the turn passes. The host may also
              game:skipTurn a disconnected player's turn early (same null clue).
-DISCUSS      no timer. Ends when all alive connected players readyToVote, or host callVote.
+DISCUSS      60 s (phaseEndsAt), then VOTE on its own. Ends sooner when all alive connected
+             players readyToVote, or the host callVote.
 VOTE         each alive connected player votes once (cannot change). Ends when all have voted,
              or after 90 s (phaseEndsAt) — non-voters count as abstain.
 VOTE_RESULT  5 s. tally + votes + accusedId (plurality; TIE → accusedId null, caught false —

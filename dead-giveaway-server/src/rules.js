@@ -34,6 +34,11 @@ export const TIMINGS = Object.freeze({
   /* Owner, first playtest: "Lets also time each turn. Like 40 seconds to
    * write a word for each person. Enters blank if no choice." */
   CLUE: 40_000,
+  /* Owner, after the refinement pass: "Add the timer for the discussion 60
+   * seconds." Before it, DISCUSS ended only on everybody pressing ready or
+   * the host calling it, so a host who walked off with his tab open held the
+   * table for good. Ready-all and the host's call still end it sooner. */
+  DISCUSS: 60_000,
   VOTE: 90_000,
   VOTE_RESULT: 5_000,
   /* The reveal goes one head at a time, the Family first and the Rat last
@@ -418,7 +423,11 @@ function deal(room, now) {
   room.lastStartSeat = startSeat;
   room.startSeat = startSeat;
 
-  const rat = alive[randInt(room, alive.length)];
+  // A man who has closed his tab makes a poor Rat: the round would sit out his
+  // grace and then void. Prefer the ones at the table; a reload still deals in.
+  const here = alive.filter((p) => p.connected);
+  const pool = here.length ? here : alive;
+  const rat = pool[randInt(room, pool.length)];
 
   let unused = room.deck.filter((c) => !room.usedCardIds.includes(c.id));
   if (!unused.length) {
@@ -463,7 +472,7 @@ function advanceTurn(room, now) {
   while (idx < s.turnOrder.length && !isAlive(findPlayer(room, s.turnOrder[idx]))) idx++;
   s.turnIdx = idx;
   if (idx >= s.turnOrder.length) {
-    setPhase(room, PHASE.DISCUSS, now, null);
+    setPhase(room, PHASE.DISCUSS, now, room.timings.DISCUSS);
     maybeAllReady(room, now);
     return;
   }
@@ -714,6 +723,9 @@ export function due(room, now) {
       advanceTurn(room, now);
       return true;
     }
+    case PHASE.DISCUSS:
+      enterVote(room, now); // time is up: straight to the vote
+      return true;
     case PHASE.VOTE:
       closeVote(room, now); // non-voters abstain
       return true;
@@ -725,6 +737,9 @@ export function due(room, now) {
     case PHASE.ROLE_REVEAL:
       if (room.result.caught) setPhase(room, PHASE.LAST_WORD, now, room.timings.LAST_WORD);
       else setPhase(room, PHASE.PAYBACK, now, room.timings.PAYBACK);
+      // A Rat who left during the vote result or the reveal is not coming back
+      // to guess: the timeout rule applies on the next tick, not in a minute.
+      if (!isAlive(findPlayer(room, room.secret.ratId))) room.phaseEndsAt = now;
       return true;
     case PHASE.LAST_WORD:
       resolveLastWord(room, null, now); // silence counts as wrong
